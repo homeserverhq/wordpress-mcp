@@ -21,7 +21,7 @@ import httpx
 from toon_mcp import toon_to_json
 
 MCP_SERVER_PORT = os.environ.get("MCP_SERVER_PORT", "6016")
-API_KEY = os.environ.get("API_KEY", "c2hiYWRtaW5fd29yZHByZXNzOkdEdUFHaEp6RWRIbHNSQmpzSndxQXVYZg==")
+API_KEY = os.environ.get("API_KEY", "")
 MCP_URL = f"http://localhost:{MCP_SERVER_PORT}/mcp"
 
 rid = uuid.uuid4().hex[:8]
@@ -936,7 +936,7 @@ def main():
     print("WordPress MCP Server — Test Harness")
     print("=" * 60)
     print(f"Testing MCP Server at: {MCP_URL}")
-    print(f"API_KEY: {API_KEY[:20]}...")
+    print(f"API_KEY: {'set' if API_KEY else 'NOT SET'}")
     print()
     
     start_time = time.time()
