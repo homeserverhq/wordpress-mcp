@@ -233,7 +233,7 @@ run_test("update_post_partial", "update_post", {
 }, lambda r: check_response(r, ["id"]))
 
 run_test("delete_post_by_id_trash", "delete_post_by_id", {"id": _post_del_id},
-         lambda r: (r.get("deleted") == True, "OK"))
+         lambda r: (r.get("trashed") == True, "OK"))
 
 # --- Pages (10 tests) ---
 print("\n# Pages Tests")
@@ -277,7 +277,7 @@ run_test("update_page_partial", "update_page", {
 }, lambda r: check_response(r, ["id"]))
 
 run_test("delete_page_by_id_trash", "delete_page_by_id", {"id": _page_del_id},
-         lambda r: (r.get("deleted") == True, "OK"))
+         lambda r: (r.get("trashed") == True, "OK"))
 
 # --- Categories (10 tests) ---
 print("\n# Categories Tests")
@@ -433,7 +433,7 @@ run_test("update_comment_partial", "update_comment", {
 }, lambda r: check_response(r, ["id"]))
 
 run_test("delete_comment_by_id_trash", "delete_comment_by_id", {"id": _comment_id},
-         lambda r: (r.get("deleted") == True, "OK"))
+         lambda r: (r.get("trashed") == True, "OK"))
 
 # --- Navigation (8 tests, no delete) ---
 print("\n# Navigation Tests")
@@ -511,7 +511,7 @@ run_test("update_block_partial", "update_block", {
 }, lambda r: check_response(r, ["id"]))
 
 run_test("delete_block_by_id_trash", "delete_block_by_id", {"id": _block_id},
-         lambda r: (r.get("deleted") == True, "OK"))
+         lambda r: (r.get("trashed") == True, "OK"))
 
 # --- Meta Tools (12 tests) ---
 print("\n# Meta Tools Tests")
@@ -635,16 +635,16 @@ run_test("search_content_empty_query", "search_content", {"query": ""},
 # =========================================================================
 
 _cleanup_specs = [
-    ("posts", "list_all_posts", ("publish", "draft", "trash"), "delete_post_by_id", True),
-    ("pages", "list_all_pages", ("publish", "draft", "trash"), "delete_page_by_id", True),
-    ("categories", "list_all_categories", None, "delete_category_by_id", False),
-    ("tags", "list_all_tags", None, "delete_tag_by_id", False),
-    ("comments", "list_all_comments", None, "delete_comment_by_id", False),
-    ("navigation", "list_all_navigation", None, "delete_navigation_by_id", False),
-    ("blocks", "list_all_blocks", ("publish", "draft", "trash"), "delete_block_by_id", False),
+    ("posts", "list_all_posts", ("publish", "draft"), "delete_post_by_id"),
+    ("pages", "list_all_pages", ("publish", "draft"), "delete_page_by_id"),
+    ("categories", "list_all_categories", None, "delete_category_by_id"),
+    ("tags", "list_all_tags", None, "delete_tag_by_id"),
+    ("comments", "list_all_comments", None, "delete_comment_by_id"),
+    ("navigation", "list_all_navigation", None, "delete_navigation_by_id"),
+    ("blocks", "list_all_blocks", ("publish", "draft"), "delete_block_by_id"),
 ]
 
-for _cs_name, _cs_list_tool, _cs_statuses, _cs_del_tool, _cs_force in _cleanup_specs:
+for _cs_name, _cs_list_tool, _cs_statuses, _cs_del_tool in _cleanup_specs:
     _status_iter = _cs_statuses if _cs_statuses else ("",)
     for _cs_status in _status_iter:
         _cs_args = {**{"per_page": 100}, **({"status": _cs_status} if _cs_status else {})}
@@ -654,7 +654,7 @@ for _cs_name, _cs_list_tool, _cs_statuses, _cs_del_tool, _cs_force in _cleanup_s
         for _cs_item in (_cs_items or []):
             _cs_id = _cs_item.get("id", 0)
             _cs_has_rid = rid in str(_cs_item)
-            _cs_del_args = {**{"id": _cs_id * _cs_has_rid}, **({"force": True} if _cs_force else {})}
+            _cs_del_args = {"id": _cs_id * _cs_has_rid}
             call_tool(_cs_del_tool, _cs_del_args)
 
 # --- Leak Detection (1 test) ---

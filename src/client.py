@@ -7,6 +7,16 @@ from urllib.parse import urlparse
 import httpx
 
 
+class WordPressAPIError(Exception):
+    """Error returned by the WordPress REST API."""
+
+    def __init__(self, status_code: int, code: str, message: str):
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        super().__init__(f"WordPress API error {status_code} ({code}): {message}")
+
+
 COMMON_FIELDS = {
     "post": {"id", "title", "status", "author", "categories", "tags", "link"},
     "page": {"id", "title", "status", "author", "parent", "link"},
@@ -104,10 +114,22 @@ class WordPressClient:
                 params=params,
                 **kwargs,
             )
-            response.raise_for_status()
 
             if response.status_code == 204:
                 return {}
+            if response.is_error:
+                try:
+                    parsed = response.json()
+                except ValueError:
+                    parsed = None
+                body = parsed if isinstance(parsed, dict) else {}
+                code = body.get("code") or f"http_{response.status_code}"
+                message = (
+                    body.get("message")
+                    or response.reason_phrase
+                    or "Unknown WordPress API error"
+                )
+                raise WordPressAPIError(response.status_code, code, message)
             if response.headers.get("content-type", "").startswith("application/json"):
                 return response.json()
             return {"text": response.text}
@@ -195,9 +217,10 @@ class WordPressClient:
         self,
         post_id: int,
         api_key: Optional[str] = None,
-        force: bool = False,
     ) -> Any:
-        params = {"force": "true" if force else "false"}
+        # Always soft delete: move the post to the trash. Permanent deletion is
+        # intentionally not exposed; the user must empty the trash in WordPress.
+        params = {"force": "false"}
         return await self.delete(f"/wp/v2/posts/{post_id}", api_key, params=params)
 
     # =========================================================================
@@ -271,9 +294,10 @@ class WordPressClient:
         self,
         page_id: int,
         api_key: Optional[str] = None,
-        force: bool = False,
     ) -> Any:
-        params = {"force": "true" if force else "false"}
+        # Always soft delete: move the page to the trash. Permanent deletion is
+        # intentionally not exposed; the user must empty the trash in WordPress.
+        params = {"force": "false"}
         return await self.delete(f"/wp/v2/pages/{page_id}", api_key, params=params)
 
     # =========================================================================
@@ -484,7 +508,8 @@ class WordPressClient:
         comment_id: int,
         api_key: Optional[str] = None,
     ) -> Any:
-        params = {"force": "true"}
+        # Soft delete: move the comment to the trash.
+        params = {"force": "false"}
         return await self.delete(f"/wp/v2/comments/{comment_id}", api_key, params=params)
 
     # =========================================================================
@@ -594,7 +619,8 @@ class WordPressClient:
         navigation_id: int,
         api_key: Optional[str] = None,
     ) -> Any:
-        params = {"force": "true"}
+        # Soft delete: move the navigation menu to the trash.
+        params = {"force": "false"}
         return await self.delete(f"/wp/v2/navigation/{navigation_id}", api_key, params=params)
 
     # =========================================================================
@@ -661,7 +687,8 @@ class WordPressClient:
         block_id: int,
         api_key: Optional[str] = None,
     ) -> Any:
-        params = {"force": "true"}
+        # Soft delete: move the block to the trash.
+        params = {"force": "false"}
         return await self.delete(f"/wp/v2/blocks/{block_id}", api_key, params=params)
 
     # =========================================================================

@@ -21,6 +21,7 @@ IS_STATEFUL = os.getenv("IS_STATEFUL", "true").lower() in ("true", "1", "yes")
 # Literal Type Aliases — closed sets for every enum-like parameter
 # =============================================================================
 
+CreateStatus = Literal["publish", "future", "draft", "pending", "private"]
 PostStatus = Literal["publish", "future", "draft", "pending", "private", "trash"]
 PostFormat = Literal["standard", "aside", "chat", "gallery", "link", "image", "quote", "status", "video", "audio"]
 OpenClosed = Literal["open", "closed"]
@@ -63,6 +64,30 @@ def get_user_token() -> Optional[str]:
     return _current_user_token.get()
 
 
+def _moved_to_trash_response(kind: str, item_id: int) -> dict[str, Any]:
+    return {
+        "id": item_id,
+        "trashed": True,
+        "status": "trash",
+        "message": (
+            f"The {kind} (ID {item_id}) was moved to the trash. "
+            "It was NOT permanently deleted. "
+            f"The user must empty the WordPress trash to delete the {kind} permanently."
+        ),
+    }
+
+
+def _permanently_deleted_response(kind: str, item_id: int) -> dict[str, Any]:
+    return {
+        "id": item_id,
+        "deleted": True,
+        "message": (
+            f"The {kind} (ID {item_id}) was permanently deleted. "
+            "WordPress does not support trashing this item type."
+        ),
+    }
+
+
 # =============================================================================
 # Pydantic Contract Models
 # =============================================================================
@@ -70,7 +95,7 @@ def get_user_token() -> Optional[str]:
 class CreatePostParam(BaseModel):
     title: str
     content: str
-    status: PostStatus
+    status: CreateStatus
     slug: str = ""
     author: int = 0
     categories: list = []
@@ -101,7 +126,7 @@ class UpdatePostParam(BaseModel):
 class CreatePageParam(BaseModel):
     title: str
     content: str
-    status: PostStatus
+    status: CreateStatus
     slug: str = ""
     parent: int = 0
     menu_order: int = 0
@@ -176,7 +201,7 @@ class UpdateCommentParam(BaseModel):
 
 class CreateNavigationParam(BaseModel):
     title: str
-    status: PostStatus
+    status: CreateStatus
     slug: str = ""
     content: str = ""
     template: str = ""
@@ -185,7 +210,7 @@ class CreateNavigationParam(BaseModel):
 class UpdateNavigationParam(BaseModel):
     id: int
     title: Optional[str] = None
-    status: Optional[PostStatus] = None
+    status: Optional[CreateStatus] = None
     slug: Optional[str] = None
     content: Optional[str] = None
     template: Optional[str] = None
@@ -194,7 +219,7 @@ class UpdateNavigationParam(BaseModel):
 class CreateBlockParam(BaseModel):
     title: str
     content: str
-    status: PostStatus
+    status: CreateStatus
     slug: str = ""
     template: str = ""
 
@@ -203,7 +228,7 @@ class UpdateBlockParam(BaseModel):
     id: int
     title: Optional[str] = None
     content: Optional[str] = None
-    status: Optional[PostStatus] = None
+    status: Optional[CreateStatus] = None
     slug: Optional[str] = None
     template: Optional[str] = None
 
@@ -277,7 +302,7 @@ async def get_post_by_id(
 async def create_post(
     title: str,
     content: str,
-    status: PostStatus,
+    status: CreateStatus,
     slug: str = "",
     author: int = 0,
     categories: list[int] = None,
@@ -294,7 +319,7 @@ async def create_post(
     Args:
         title: Title of the new post.
         content: Content of the post.
-        status: publish, future, draft, pending, private, or trash.
+        status: publish, future, draft, pending, or private. New posts cannot be created in the trash.
         slug: URL-friendly slug.
         author: Author user ID.
         categories: List of category IDs.
@@ -344,7 +369,7 @@ async def update_post(
         id: The unique ID of the post to update.
         title: New title for the post.
         content: New content for the post.
-        status: publish, future, draft, pending, private, or trash.
+        status: publish, future, draft, pending, private, or trash. Setting trash moves the post to the trash; permanent deletion is not supported.
         slug: New URL-friendly slug.
         author: New author user ID.
         categories: New list of category IDs.
@@ -355,6 +380,9 @@ async def update_post(
         format: standard, aside, chat, gallery, link, image, quote, status, video, or audio.
         password: New password protection.
     """
+    if status == "trash":
+        await get_client().delete_post_by_id(id, get_user_token())
+        return _moved_to_trash_response("post", id)
     payload = {}
     if title is not None:
         payload["title"] = title
@@ -388,19 +416,18 @@ async def update_post(
 )
 async def delete_post_by_id(
     id: int,
-    force: bool = False,
     ctx: Context = None
 ) -> dict[str, Any]:
-    """Delete a post by its ID.
+    """Move a post to the trash.
+
+    Permanent deletion is not supported. The user must empty the WordPress
+    trash to delete the post permanently.
 
     Args:
         id: The unique ID of the post to delete.
-        force: When False (default), moves to trash (soft delete). When True, permanently deletes.
     """
-    result = await get_client().delete_post_by_id(id, get_user_token(), force=force)
-    if isinstance(result, dict) and result.get("code"):
-        raise Exception(result.get("message", f"Delete failed: {result.get('code')}"))
-    return {"deleted": True}
+    await get_client().delete_post_by_id(id, get_user_token())
+    return _moved_to_trash_response("post", id)
 
 
 # =============================================================================
@@ -475,7 +502,7 @@ async def get_page_by_id(
 async def create_page(
     title: str,
     content: str,
-    status: PostStatus,
+    status: CreateStatus,
     slug: str = "",
     parent: int = 0,
     menu_order: int = 0,
@@ -492,7 +519,7 @@ async def create_page(
     Args:
         title: Title of the new page.
         content: Content of the page.
-        status: publish, future, draft, pending, private, or trash.
+        status: publish, future, draft, pending, or private. New pages cannot be created in the trash.
         slug: URL-friendly slug.
         parent: Parent page ID for hierarchical pages.
         menu_order: Order for menu placement.
@@ -538,7 +565,7 @@ async def update_page(
         id: The unique ID of the page to update.
         title: New title for the page.
         content: New content for the page.
-        status: publish, future, draft, pending, private, or trash.
+        status: publish, future, draft, pending, private, or trash. Setting trash moves the page to the trash; permanent deletion is not supported.
         slug: New URL-friendly slug.
         parent: New parent page ID.
         menu_order: New menu order.
@@ -549,6 +576,9 @@ async def update_page(
         template: New template file name. Empty string means default theme template.
         password: New password protection.
     """
+    if status == "trash":
+        await get_client().delete_page_by_id(id, get_user_token())
+        return _moved_to_trash_response("page", id)
     payload = {}
     if title is not None:
         payload["title"] = title
@@ -582,19 +612,18 @@ async def update_page(
 )
 async def delete_page_by_id(
     id: int,
-    force: bool = False,
     ctx: Context = None
 ) -> dict[str, Any]:
-    """Delete a page by its ID.
+    """Move a page to the trash.
+
+    Permanent deletion is not supported. The user must empty the WordPress
+    trash to delete the page permanently.
 
     Args:
         id: The unique ID of the page to delete.
-        force: When False (default), moves to trash (soft delete). When True, permanently deletes.
     """
-    result = await get_client().delete_page_by_id(id, get_user_token(), force=force)
-    if isinstance(result, dict) and result.get("code"):
-        raise Exception(result.get("message", f"Delete failed: {result.get('code')}"))
-    return {"deleted": True}
+    await get_client().delete_page_by_id(id, get_user_token())
+    return _moved_to_trash_response("page", id)
 
 
 # =============================================================================
@@ -725,15 +754,14 @@ async def delete_category_by_id(
 ) -> dict[str, Any]:
     """Delete a category by its ID.
 
-    Note: Categories are deleted permanently — they don't support trash.
+    Note: Categories are deleted permanently — WordPress does not support
+    trashing taxonomy terms.
 
     Args:
         id: The unique ID of the category to delete.
     """
-    result = await get_client().delete_category_by_id(id, get_user_token())
-    if isinstance(result, dict) and result.get("code"):
-        raise Exception(result.get("message", f"Delete failed: {result.get('code')}"))
-    return {"deleted": True}
+    await get_client().delete_category_by_id(id, get_user_token())
+    return _permanently_deleted_response("category", id)
 
 
 # =============================================================================
@@ -855,15 +883,14 @@ async def delete_tag_by_id(
 ) -> dict[str, Any]:
     """Delete a tag by its ID.
 
-    Note: Tags are deleted permanently — they don't support trash.
+    Note: Tags are deleted permanently — WordPress does not support trashing
+    taxonomy terms.
 
     Args:
         id: The unique ID of the tag to delete.
     """
-    result = await get_client().delete_tag_by_id(id, get_user_token())
-    if isinstance(result, dict) and result.get("code"):
-        raise Exception(result.get("message", f"Delete failed: {result.get('code')}"))
-    return {"deleted": True}
+    await get_client().delete_tag_by_id(id, get_user_token())
+    return _permanently_deleted_response("tag", id)
 
 
 # =============================================================================
@@ -1000,17 +1027,16 @@ async def delete_comment_by_id(
     id: int,
     ctx: Context = None
 ) -> dict[str, Any]:
-    """Delete a comment by its ID.
+    """Move a comment to the trash.
 
-    Note: Comments are deleted permanently — they don't support trash.
+    Permanent deletion is not supported. The user must empty the WordPress
+    trash to delete the comment permanently.
 
     Args:
         id: The unique ID of the comment to delete.
     """
-    result = await get_client().delete_comment_by_id(id, get_user_token())
-    if isinstance(result, dict) and result.get("code"):
-        raise Exception(result.get("message", f"Delete failed: {result.get('code')}"))
-    return {"deleted": True}
+    await get_client().delete_comment_by_id(id, get_user_token())
+    return _moved_to_trash_response("comment", id)
 
 
 # =============================================================================
@@ -1146,7 +1172,7 @@ async def get_navigation_by_id(
 )
 async def create_navigation(
     title: str,
-    status: PostStatus,
+    status: CreateStatus,
     slug: str = "",
     content: str = "",
     template: str = "",
@@ -1156,7 +1182,7 @@ async def create_navigation(
 
     Args:
         title: Title of the new navigation menu.
-        status: publish, future, draft, pending, private, or trash.
+        status: publish, future, draft, pending, or private. New navigation menus cannot be created in the trash.
         slug: URL-friendly slug.
         content: Navigation content (menu items).
         template: Template file name. Empty string means default theme template.
@@ -1177,7 +1203,7 @@ async def create_navigation(
 async def update_navigation(
     id: int,
     title: str = None,
-    status: Optional[PostStatus] = None,
+    status: Optional[CreateStatus] = None,
     slug: str = None,
     content: str = None,
     template: str = None,
@@ -1188,7 +1214,7 @@ async def update_navigation(
     Args:
         id: The unique ID of the navigation menu to update.
         title: New title.
-        status: publish, future, draft, pending, private, or trash.
+        status: publish, future, draft, pending, or private. Use delete_navigation_by_id to move it to the trash.
         slug: New URL-friendly slug.
         content: New navigation content.
         template: New template file name. Empty string means default theme template.
@@ -1214,17 +1240,16 @@ async def delete_navigation_by_id(
     id: int,
     ctx: Context = None
 ) -> dict[str, Any]:
-    """Delete a navigation menu by its ID.
+    """Move a navigation menu to the trash.
 
-    Note: Navigation menus are deleted permanently — they don't support trash.
+    Permanent deletion is not supported. The user must empty the WordPress
+    trash to delete the navigation menu permanently.
 
     Args:
         id: The unique ID of the navigation menu to delete.
     """
-    result = await get_client().delete_navigation_by_id(id, get_user_token())
-    if isinstance(result, dict) and result.get("code"):
-        raise Exception(result.get("message", f"Delete failed: {result.get('code')}"))
-    return {"deleted": True}
+    await get_client().delete_navigation_by_id(id, get_user_token())
+    return _moved_to_trash_response("navigation menu", id)
 
 
 # =============================================================================
@@ -1287,7 +1312,7 @@ async def get_block_by_id(
 async def create_block(
     title: str,
     content: str,
-    status: PostStatus,
+    status: CreateStatus,
     slug: str = "",
     template: str = "",
     ctx: Context = None
@@ -1297,7 +1322,7 @@ async def create_block(
     Args:
         title: Title of the new block.
         content: Block content.
-        status: publish, future, draft, pending, private, or trash.
+        status: publish, future, draft, pending, or private. New blocks cannot be created in the trash.
         slug: URL-friendly slug.
         template: Template file name. Empty string means default theme template.
     """
@@ -1318,7 +1343,7 @@ async def update_block(
     id: int,
     title: str = None,
     content: str = None,
-    status: Optional[PostStatus] = None,
+    status: Optional[CreateStatus] = None,
     slug: str = None,
     template: str = None,
     ctx: Context = None
@@ -1329,7 +1354,7 @@ async def update_block(
         id: The unique ID of the block to update.
         title: New title.
         content: New block content.
-        status: publish, future, draft, pending, private, or trash.
+        status: publish, future, draft, pending, or private. Use delete_block_by_id to move it to the trash.
         slug: New URL-friendly slug.
         template: New template file name. Empty string means default theme template.
     """
@@ -1356,17 +1381,16 @@ async def delete_block_by_id(
     id: int,
     ctx: Context = None
 ) -> dict[str, Any]:
-    """Delete a block by its ID.
+    """Move a block to the trash.
 
-    Note: Blocks are deleted permanently — they don't support trash.
+    Permanent deletion is not supported. The user must empty the WordPress
+    trash to delete the block permanently.
 
     Args:
         id: The unique ID of the block to delete.
     """
-    result = await get_client().delete_block_by_id(id, get_user_token())
-    if isinstance(result, dict) and result.get("code"):
-        raise Exception(result.get("message", f"Delete failed: {result.get('code')}"))
-    return {"deleted": True}
+    await get_client().delete_block_by_id(id, get_user_token())
+    return _moved_to_trash_response("block", id)
 
 
 # =============================================================================
