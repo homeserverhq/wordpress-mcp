@@ -59,9 +59,9 @@ docker run -d --name wordpress-mcp \
     -e WORDPRESS_PUBLIC_URL="https://wordpress.example.com" \
     -e MCP_SERVER_PORT=80 \
     wordpress-mcp:latest
+```
 
 The MCP server serves at `http://wordpress-mcp:80/mcp` (Streamable HTTP).
-```
 
 ## ⚠️ Important Notes
 
